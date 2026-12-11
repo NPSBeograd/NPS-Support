@@ -3,13 +3,18 @@
 # Tok (mode):
 #   1. Klijent otvori issue          -> "initial" analiza (Sonnet)
 #   2. Klijent odgovori na pitanja   -> "followup" analiza (Sonnet), samo dok issue ima labelu "waiting-for-customer"
-#   3. Član tima doda labelu "claude-deep-analysis" -> "deep" analiza (Opus)
+#   3. Član tima doda labelu "claude-deep-analysis" -> dubinska analiza sa kodom ekstenzije (Opus).
+#      Ne radi se ovde: ovaj repo je javan, a kod ekstenzija privatan. Job "dispatch-deep" samo pokreće
+#      workflow "Support deep analysis" u privatnom repou NPSBeograd/automations. Rezultat ide u interni
+#      issue u repou ekstenzije; u ovu prijavu ne ide tekst te analize.
 #
 # Bezbednost (repo je javan, sadržaj issue-a je nepouzdan):
 #   - Agent (Agent SDK) ima samo Read/Grep/Glob: nema Bash, mrežu ni GitHub token.
 #     Prijavu i listu prijava mu unapred preuzima korak "Fetch issue" u fajlove (.triage/).
 #   - Komentar i labele postavlja job "post" običnom skriptom, iz strukturisanog izlaza agenta.
-#   - U ovom workflow-u nema drugih tajni osim ANTHROPIC_API_KEY (ključ sa niskim limitom potrošnje).
+#   - Job-ovi analize nemaju drugih tajni osim ANTHROPIC_API_KEY (ključ sa niskim limitom potrošnje).
+#   - Job "dispatch-deep" koristi GitHub App (CLAUDE_AUTOMATION_APP_*) samo da napravi token koji važi
+#     za repo automations i samo za pokretanje workflow-a. U tom job-u nema AI-ja ni sadržaja prijave.
 
 name: Claude issue triage
 
@@ -35,11 +40,38 @@ concurrency:
 permissions: {}
 
 jobs:
+  # Dubinska analiza (labela "claude-deep-analysis") radi u privatnom repou NPSBeograd/automations,
+  # jer čita kod ekstenzija. Ovde se samo pokreće; labelu skida taj workflow kada objavi interni issue.
+  dispatch-deep:
+    if: >-
+      github.event.sender.type != 'Bot' && github.event_name == 'issues' &&
+      github.event.action == 'labeled' && github.event.label.name == 'claude-deep-analysis'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # Token važi samo za repo automations i samo za pokretanje workflow-a.
+      - name: Create token for the automations repository
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.CLAUDE_AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.CLAUDE_AUTOMATION_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: automations
+          permission-actions: write
+
+      - name: Start deep analysis in the private repository
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TARGET_REPO: ${{ github.repository_owner }}/automations
+          ISSUE: ${{ github.event.issue.number }}
+        run: gh workflow run support-deep-analysis.yml --repo "$TARGET_REPO" --ref main -f issue="$ISSUE"
+
   prep:
     if: >-
       github.event.sender.type != 'Bot' && (
         (github.event_name == 'issues' && github.event.action == 'opened') ||
-        (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'claude-deep-analysis') ||
         (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
          contains(github.event.issue.labels.*.name, 'waiting-for-customer') &&
          github.event.comment.user.login == github.event.issue.user.login)

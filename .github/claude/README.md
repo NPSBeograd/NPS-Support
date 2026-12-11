@@ -13,7 +13,8 @@ Prva analiza — initial (Sonnet) ── komentar: kako smo razumeli + pitanja +
         │                                                           posle toga ide timu)
         ▼
      ready-for-team ──► tim pregleda (accepted / rejected, prioritet, dodela)
-        │       po potrebi doda labelu  claude-deep-analysis  ──► dubinska analiza — deep (Opus)
+        │       po potrebi doda labelu  claude-deep-analysis  ──► dubinska analiza sa kodom ekstenzije (Opus),
+        │                                                         u privatnom repou; rezultat je interni issue
         ▼
 Developer radi lokalno (Claude Code nad našim kodom), rešenje, odgovor klijentu, zatvaranje.
 ```
@@ -34,6 +35,19 @@ Predlog prioriteta je samo u tekstu komentara.
 - Ne može: da piše komentare, menja labele, menja fajlove, pokreće komande ili pristupa internetu i GitHub-u.
   Prijavu i listu prijava mu unapred preuzima korak "Fetch issue" u `.triage/`. Komentar i labele objavljuje
   skripta `post.sh` iz strukturisanog izlaza, posle čišćenja (bez HTML-a, slika, tokena i @pominjanja).
+
+## Dubinska analiza (labela `claude-deep-analysis`)
+
+Dubinska analiza čita kod naše ekstenzije, pa se ne radi u ovom (javnom) repou. Kada član tima doda labelu,
+job `dispatch-deep` pokrene workflow **Support deep analysis** u privatnom repou `NPSBeograd/automations`:
+
+- repo ekstenzije se bira po labeli ekstenzije na prijavi (LOC, EIN, PyR...); bez te labele analiza se ne radi,
+- agent vidi prijavu, kod ekstenzije i standardni kod, i ima samo čitanje,
+- rezultat je **interni issue** u repou ekstenzije (labela `from-support`, naslov `[Support #N] …`),
+- u ovu prijavu ne ide nikakav tekst te analize; workflow samo skine labelu `claude-deep-analysis` kada završi.
+
+Potrebno: org secrets `CLAUDE_AUTOMATION_APP_ID` i `CLAUDE_AUTOMATION_APP_PRIVATE_KEY` dostupni ovom repou
+(GitHub App sa dozvolom Actions: Read and write na repou `automations`). Opis je u README-u repoa `automations`.
 
 ## Podešavanje (jednom)
 
@@ -57,5 +71,5 @@ Claude GitHub App nije potrebna: workflow radi sa ugrađenim `GITHUB_TOKEN`.
   (claude-code-action se predstavlja kao Claude Code, koji taj kredit ne pokriva).
 
 - Automatska analiza: do 35 koraka i najviše ~1,50 $ po pokretanju (`--max-budget-usd`).
-- Dubinska analiza: do 60 koraka i najviše ~4 $ po pokretanju.
+- Dubinska analiza (u repou `automations`): do 80 koraka i najviše ~5 $ po pokretanju.
 - Pravi limit je mesečni limit potrošnje na workspace-u u Console-u.
